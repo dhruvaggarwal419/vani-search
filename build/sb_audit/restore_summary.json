@@ -1,0 +1,10 @@
+{
+ "with_sanskrit": 4816,
+ "translit_cleaned": 450,
+ "without_sanskrit": 131,
+ "purport_kept_with_acarya_names": 81,
+ "gretil": 63,
+ "gretil_line_level": 70,
+ "docs": 4947,
+ "review_rows": 345
+}

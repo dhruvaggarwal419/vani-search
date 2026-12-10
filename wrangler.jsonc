@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vani-search",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-10-01",
+  "observability": { "enabled": true },
+  // static site; only /api/* runs the worker code
+  "assets": { "directory": "site", "binding": "ASSETS", "run_worker_first": ["/api/*", "/data/*", "/pdf/*"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "vani-reviews", "database_id": "17341bec-d671-4b4f-9b80-695a7ed8d2dd" }
+  ]
+}
