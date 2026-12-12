@@ -402,3 +402,15 @@ a.xref:hover { text-decoration: underline; }
 /* section titles inside book pages: a plain bold heading where the section begins (no boxes) */
 .body h3.pb-sec { font: 700 1.2em/1.35 var(--serif); margin: 1.2em 0 .45em; }
 .body .pb-sec.hot, .body .pb-h1.hot, .body .pb-h2.hot { background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 4px; }
+
+/* copy icons (block level + page level): small, quiet, no background; the tap area is enlarged with an invisible ::after, so line spacing and layout do not change */
+.cp { position: relative; display: inline-block; width: 14px; height: 14px; padding: 0; margin: 0 0 0 7px; border: 0; background: none; color: var(--ink2); opacity: .6; cursor: pointer; vertical-align: -2px; line-height: 0; font: inherit; text-transform: none; letter-spacing: 0; }
+.cp svg { width: 14px; height: 14px; display: block; }
+.cp::after { content: ""; position: absolute; inset: -10px -8px; }
+.cp:hover, .cp:focus-visible { opacity: 1; color: var(--ink); }
+.cp.done { color: var(--accent2); opacity: 1; }
+.cp.fail { color: #b3261e; opacity: 1; }
+.cp[data-msg]::before { content: attr(data-msg); position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 6px; font: 500 12px/1 var(--sans); white-space: nowrap; color: var(--ink2); background: var(--panel); padding: 2px 4px; border-radius: 4px; z-index: 2; pointer-events: none; }
+.cp-page { width: 18px; height: 18px; margin-left: 10px; vertical-align: 0; }
+.cp-page svg { width: 18px; height: 18px; }
+.reader .tr .cp { margin-left: 8px; }

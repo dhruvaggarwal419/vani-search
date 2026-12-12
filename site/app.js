@@ -1,10 +1,10 @@
-import { fold, foldStr, key, fnv, deva2iast, vnorm } from "./norm.js?v=969211c9";
-import { mountBooks } from "./adminbooks.js?v=969211c9";
-import { fromAdvanced, isExplicit } from "./qparse.js?v=969211c9";
-import { createEngine, classify } from "./search2.js?v=969211c9";
-import { parseDirectNavigationQuery, looksLikeNavigationStart } from "./navcmd.js?v=969211c9";
-import { findRefs, resolveRef, selfKeys } from "./refs.js?v=969211c9";
-import { SEMANTIC } from "./config.js?v=969211c9";
+import { fold, foldStr, key, fnv, deva2iast, vnorm } from "./norm.js?v=4bc92cf2";
+import { mountBooks } from "./adminbooks.js?v=4bc92cf2";
+import { fromAdvanced, isExplicit } from "./qparse.js?v=4bc92cf2";
+import { createEngine, classify } from "./search2.js?v=4bc92cf2";
+import { parseDirectNavigationQuery, looksLikeNavigationStart } from "./navcmd.js?v=4bc92cf2";
+import { findRefs, resolveRef, selfKeys } from "./refs.js?v=4bc92cf2";
+import { SEMANTIC } from "./config.js?v=4bc92cf2";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1806,6 +1806,86 @@ function paras(text, isHit, speakers, headings) {
   }).join("");
 }
 
+
+// ---- copy icons: one per block (verse, word for word, translation, purport / commentary) + one for the whole page ----
+// The text is read from what is on the screen (DOM), so it is exactly what the reader sees: no icons, no link markup. The heading is the first line.
+const CP_SVG = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3v5.5A1.5 1.5 0 0 0 3.5 10H4"/></svg>`;
+const CP_OK = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3.2L13 4.8"/></svg>`;
+const CP_SKIP = "button, .cp, .jump, script, style, svg, details.orig-page";
+const CP_BLOCK = new Set(["P", "DIV", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "UL", "OL", "LI", "TABLE", "TR"]);
+function cpText(n) {                                       // plain text of a node; paragraphs are separated by a blank line, verse lines keep their line breaks
+  if (n.nodeType === 3) return n.nodeValue.replace(/ /g, " ");
+  if (n.nodeType !== 1 || n.matches(CP_SKIP)) return "";
+  if (n.tagName === "BR") return "\n";
+  const kids = [...n.childNodes];
+  if (!kids.some(k => k.nodeType === 1 && (CP_BLOCK.has(k.tagName)))) return kids.map(cpText).join("");
+  const parts = []; let run = "";                          // a mix of inline text and block children
+  const flush = () => { if (run.trim()) parts.push(run.trim()); run = ""; };
+  for (const k of kids) { if (k.nodeType === 1 && CP_BLOCK.has(k.tagName)) { flush(); const t = cpText(k).trim(); if (t) parts.push(t); } else run += cpText(k); }
+  flush();
+  return parts.join("\n\n");
+}
+const cpJoin = nodes => nodes.map(n => cpText(n).replace(/[ \t]+\n/g, "\n").trim()).filter(Boolean).join("\n\n");
+async function copyToClipboard(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* older mobile browsers: fall back below */ }
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove(); return ok;
+}
+function cpButton(label, getText) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "cp"; b.title = label; b.setAttribute("aria-label", label); b.innerHTML = CP_SVG;
+  b.onclick = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const ok = await copyToClipboard(getText());
+    clearTimeout(b._t); b.classList.toggle("done", ok); b.classList.toggle("fail", !ok);
+    b.innerHTML = ok ? CP_OK : CP_SVG; b.setAttribute("aria-label", ok ? "Copied ✓" : "Copy failed"); b.dataset.msg = ok ? "Copied ✓" : "Copy failed";
+    b._t = setTimeout(() => { b.classList.remove("done", "fail"); b.innerHTML = CP_SVG; b.setAttribute("aria-label", label); delete b.dataset.msg; }, 1500);
+  };
+  return b;
+}
+const CP_SECTION = /^(Verse|Word for word|Translation|Summary|Purport|Text|Page text|Letter|Transcript|Commentaries|Commentary(?: \(.*\))?|श्लोक|शब्दार्थ|अनुवाद|तात्पर्य)$/;
+const CP_BLOCK_LABEL = /^(Verse|Word for word|Translation|Purport|Commentaries|Commentary(?: \(.*\))?|श्लोक|शब्दार्थ|अनुवाद|तात्पर्य)$/;
+function addCopyUI(art, structured) {
+  const h1 = art.querySelector("h1"); if (!h1) return;
+  const title = cpJoin([h1]);
+  const kids = [...art.children], secs = [];
+  for (let i = 0; i < kids.length; i++) {
+    const k = kids[i];
+    if (k.tagName === "H2") {
+      const label = cpText(k).trim(); if (!CP_SECTION.test(label)) continue;
+      if (label === "Verse" && !kids[i + 1]?.classList.contains("dv")) continue;      // the "Verse" link block of a lecture page is not a verse
+      const nodes = []; let j = i + 1;
+      while (j < kids.length && !/^(H2|NAV|DETAILS)$/.test(kids[j].tagName) && !kids[j].classList.contains("jump") && !kids[j].classList.contains("notice")) nodes.push(kids[j++]);
+      secs.push({ label, h2: k, nodes });
+    } else if (k.classList.contains("tr") && !(kids[i - 1] && (kids[i - 1].classList.contains("dv") || kids[i - 1].tagName === "H2"))) {
+      secs.push({ label: "Verse", host: k, nodes: [k], orphan: true });             // a transliteration without a "Verse" heading (Caitanya-bhāgavata, Mahākāvya)
+    }
+  }
+  // the whole page: the title, then each section heading with its text
+  const pageText = () => [title, ...secs.map(s => (s.orphan ? "" : s.label + "\n\n") + cpJoin(s.nodes))].join("\n\n");
+  const pb = cpButton("Copy the whole page", pageText); pb.classList.add("cp-page"); h1.appendChild(pb);
+  if (!structured) return;
+  for (const s of secs) {
+    if (!CP_BLOCK_LABEL.test(s.label)) continue;
+    const body = s.nodes.find(n => n.classList?.contains("body"));
+    const subs = body ? [...body.children].filter(c => c.tagName === "H3" && c.classList.contains("ch")) : [];
+    if (subs.length) {                                     // acarya commentaries: every "translation / Commentary" part is its own block, with its own heading
+      subs.forEach((h3, n) => {
+        const part = []; for (let e = h3.nextElementSibling; e && !(e.tagName === "H3" && e.classList.contains("ch")); e = e.nextElementSibling) part.push(e);
+        const name = cpText(h3).trim();
+        h3.appendChild(cpButton("Copy " + name.toLowerCase(), () => `${title} – ${name}\n\n${cpJoin(part)}`));
+      });
+      continue;
+    }
+    const head = s.orphan ? "Verse" : s.label;
+    const btn = cpButton("Copy " + head.toLowerCase(), () => `${title} – ${head}\n\n${cpJoin(s.nodes)}`);
+    (s.orphan ? s.host : s.h2).appendChild(btn);
+  }
+}
+
 async function reader(id, q) {
   const my = ++searchToken;
   id = +id;
@@ -1891,6 +1971,7 @@ async function reader(id, q) {
   const qs = (q ? "&q=" + encodeURIComponent(q) : "") + filt();
   h += `<nav class="pn" aria-label="Previous and next">${prev ? `<a class="btn pnb" href="#d=${pid}${qs}"><small>← Previous ${kind}</small>${lab(prev)}</a>` : "<span></span>"}${next ? `<a class="btn pnb nx" href="#d=${nid}${qs}"><small>Next ${kind} →</small>${lab(next)}</a>` : ""}</nav></article>`;
   view().innerHTML = h;
+  addCopyUI(view().querySelector(".reader"), !!(d.dv || d.tr || d.tl));
   view().querySelectorAll(".langsw button").forEach(b => b.onclick = () => {
     const hp = new URLSearchParams(location.hash.slice(1)); hp.delete("lang"); history.replaceState(null, "", "#" + hp.toString());
     store.set("lang", b.dataset.lang); reader(id, q);                       // same passage, other language: the reading place does not change
